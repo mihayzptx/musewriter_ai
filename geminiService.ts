@@ -128,6 +128,7 @@ export async function processImportedStory(content: string, language: AppLanguag
   });
 
   try {
+    // Fix: Access .text property directly, do not call as method
     return JSON.parse(response.text || "{}");
   } catch (e) {
     throw new Error("Не вдалося обробити відповідь ШІ");
@@ -162,6 +163,7 @@ export async function analyzeStory(story: StoryState & { content: string }): Pro
   const ai = getAI();
   const languageName = story.language === 'uk' ? 'Ukrainian' : 'English';
   
+  // Base config for structured output
   const config: any = {
     responseMimeType: "application/json",
     responseSchema: {
@@ -182,26 +184,41 @@ export async function analyzeStory(story: StoryState & { content: string }): Pro
     }
   };
 
-  // Enable Real-World Grounding if applicable
+  // Fix: Maps grounding is only supported in Gemini 2.5 series models.
+  // DO NOT set responseMimeType or responseSchema when using the googleMaps tool.
+  let modelName = 'gemini-3-flash-preview';
   if (story.worldType === 'real') {
+    modelName = 'gemini-2.5-flash';
     config.tools = [{ googleMaps: {} }];
-    // Note: responseMimeType is technically not allowed with googleMaps in some configs, 
-    // but here we are primarily getting entity data.
+    delete config.responseMimeType;
+    delete config.responseSchema;
   }
 
   const prompt = `Проведіть глибокий аналіз цього розділу історії (${languageName}).
     ЗМІСТ: ${story.content}
     КОНТЕКСТ: Персонажі: ${story.characters?.map(c => c.name).join(', ')}. Локації: ${story.places?.map(p => p.name).join(', ')}.
-    ${story.worldType === 'real' ? "Це реальний світ. Для кожної локації знайдіть її реальну адресу або орієнтир." : ""}
+    ${story.worldType === 'real' ? "Це реальний світ. Для кожної локації знайдіть її реальну адресу або орієнтир. Поверніть відповідь у форматі JSON." : ""}
     Оновіть дані про персонажів, місця, сюжетні лінії та стосунки. Надайте критику.`;
 
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash", // Use 2.5 for Maps grounding support
+    model: modelName,
     contents: prompt,
     config: config
   });
 
-  return JSON.parse(response.text || "{}");
+  try {
+    // Fix: Access .text property directly
+    const text = response.text || "{}";
+    if (story.worldType === 'real') {
+      // In real-world mode, JSON config was omitted as per rules, so we try to extract JSON from the markdown text.
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      return JSON.parse(jsonMatch ? jsonMatch[0] : "{}");
+    }
+    return JSON.parse(text);
+  } catch (e) {
+    console.warn("Analysis result parsing failed:", e);
+    return {};
+  }
 }
 
 export async function chatWithAI(message: string, story: StoryState): Promise<string> {
@@ -219,5 +236,6 @@ export async function chatWithAI(message: string, story: StoryState): Promise<st
   const response = await chat.sendMessage({ 
     message: `STORY CONTEXT:\n${totalContent}\n\nUSER QUESTION:\n${message}` 
   });
+  // Fix: Access .text property directly
   return response.text || "Вибачте, сталася помилка при генерації відповіді.";
 }

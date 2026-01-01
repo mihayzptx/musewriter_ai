@@ -1,30 +1,29 @@
 
 # MuseScribe: AI Author's Studio
 
-A professional-grade web tool for modern authors.
+## Deployment Instructions
 
-## Key Features
-- **General Writing Tool**: High-focus, distraction-free serif editor.
-- **AI Supporter**: Real-time story direction, structural analysis, and editing suggestions via Gemini 3 Pro.
-- **Visual Mapping**: Automated character relationship flows (D3.js) and world map generation.
-- **Bi-modal World Building**: 
-  - *Fictional*: AI generates artistic parchment maps based on your text.
-  - *Real World*: Gemini-powered geographic grounding for stories set in our world.
-
-## How to Deploy
-1. **Push to Git**:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit: MuseScribe Studio"
-   git remote add origin <your-repo-url>
-   git push -u origin main
+### 1. Database Setup (Neon DB)
+1. Log in to [Neon](https://neon.tech).
+2. Open the **SQL Editor** in your project.
+3. Run this command to create the storage table:
+   ```sql
+   CREATE TABLE IF NOT EXISTS stories (
+     id TEXT PRIMARY KEY,
+     data JSONB NOT NULL,
+     last_modified BIGINT NOT NULL
+   );
    ```
-2. **Environment**:
-   Ensure the `API_KEY` is provided in your deployment environment (e.g., Vercel or Netlify environment variables).
 
-3. **Running Locally**:
-   ```bash
-   npm install
-   npm run dev
-   ```
+### 2. Deployment (Vercel)
+1. Push this code to a GitHub repository.
+2. Import the repository into Vercel.
+3. Add these **Environment Variables** in Vercel settings:
+   - `API_KEY`: Your Google Gemini API Key.
+   - `DATABASE_URL`: Your Neon connection string.
+4. Vercel will build the frontend and deploy the `api/sync.ts` as a serverless function automatically.
+
+### 3. Local Development
+1. Run `npm install`.
+2. Run `npm run dev`.
+   - *Note: Cloud sync will fail locally unless you have a `.env` file with a valid DATABASE_URL.*

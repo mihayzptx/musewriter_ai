@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Editor from './components/Editor';
 import Sidebar from './components/Sidebar';
 import Navigator from './components/Navigator';
@@ -15,10 +15,11 @@ const App: React.FC = () => {
   const [isTranslating, setIsTranslating] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isGeneratingMap, setIsGeneratingMap] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'saved'>('idle');
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'saved' | 'error'>('idle');
   
   const [projects, setProjects] = useState<StoryState[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const syncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Persistence (LocalStorage fallback)
   useEffect(() => {
@@ -28,17 +29,37 @@ const App: React.FC = () => {
     }
   }, []);
 
-  // Auto-sync effect
+  // Real Auto-sync effect to Neon DB (or local fallback)
   useEffect(() => {
     localStorage.setItem('musescribe_library_v4', JSON.stringify(projects));
     
-    // Logic for Neon DB sync would go here
-    if (projects.length > 0) {
+    const activeProject = projects.find(p => p.id === activeProjectId);
+    if (activeProject) {
+      if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+      
       setSyncStatus('syncing');
-      const timer = setTimeout(() => setSyncStatus('saved'), 1000);
-      return () => clearTimeout(timer);
+      syncTimeoutRef.current = setTimeout(async () => {
+        try {
+          const response = await fetch('/api/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ story: activeProject })
+          });
+          
+          if (response.ok) {
+            setSyncStatus('saved');
+          } else {
+            // Locally /api/sync will 404 unless using 'vercel dev'. 
+            // We set 'idle' to indicate we are only using local storage for now.
+            setSyncStatus(response.status === 404 ? 'idle' : 'error');
+          }
+        } catch (err) {
+          // Silent fail locally if server is not present
+          setSyncStatus('idle');
+        }
+      }, 3000); // 3 second debounce
     }
-  }, [projects]);
+  }, [projects, activeProjectId]);
 
   const story = useMemo(() => projects.find(p => p.id === activeProjectId) || null, [activeProjectId, projects]);
 
@@ -189,7 +210,7 @@ const App: React.FC = () => {
         )}
 
         <div className="mt-auto mb-4 flex flex-col items-center gap-2">
-            <div className={`w-2 h-2 rounded-full ${syncStatus === 'saved' ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]' : syncStatus === 'syncing' ? 'bg-amber-500 animate-pulse' : 'bg-slate-700'}`} title={`Cloud Sync: ${syncStatus}`}></div>
+            <div className={`w-2 h-2 rounded-full ${syncStatus === 'saved' ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]' : syncStatus === 'syncing' ? 'bg-amber-500 animate-pulse' : syncStatus === 'error' ? 'bg-red-500 animate-bounce' : 'bg-slate-700'}`} title={`Cloud Sync: ${syncStatus}`}></div>
             <span className="text-[8px] font-black uppercase tracking-tighter text-slate-600">Neon</span>
         </div>
       </nav>
